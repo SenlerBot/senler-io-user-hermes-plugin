@@ -1,6 +1,7 @@
 """Bounded durable inbox and subscription settings; no OAuth tokens are read here."""
 from contextlib import contextmanager
 from datetime import datetime
+import errno
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,28 @@ CONNECTION_FIELDS = {"webhook_id", "project_id", "relay_url", "gateway_id", "gat
 
 def connection_identity(config):
     return tuple(config[key] for key in ("webhook_id", "project_id", "relay_url", "gateway_id", "gateway_secret"))
+
+
+def try_profile_lock(path):
+    """Keep the handle open while owning the lock. Other processes use the same file."""
+    lock = open(path, "a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            if lock.tell() == 0:
+                lock.write(b"0")
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        lock.close()
+        if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+            return None
+        raise
+    return lock
 
 
 def validate_connection(data):
@@ -94,20 +117,9 @@ class RelayStore:
             return db.execute("SELECT value FROM settings WHERE key='client_id'").fetchone()[0]
 
     def acquire_gateway_lock(self):
-        lock = open(self.path.with_suffix(".lock"), "a+b")
-        try:
-            if os.name == "nt":
-                import msvcrt
-                lock.write(b"0")
-                lock.flush()
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            lock.close()
-            raise ValueError("Another Hermes gateway already owns this Senler inbox") from None
+        lock = try_profile_lock(self.path.with_suffix(".lock"))
+        if lock is None:
+            raise ValueError("Another Hermes gateway already owns this Senler inbox")
         return lock
 
     def configure(self, connection, instructions=None, expected_local_revision=None, notification_target=UNSET):

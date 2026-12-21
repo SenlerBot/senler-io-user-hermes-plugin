@@ -49,8 +49,8 @@ async def main():
             async def inbound(body,buffer):
                 await send_line(ws, {'type':'inbound','platform':'senler-io','botId':ID,'bufferId':buffer,'event':{'text':json.dumps(body),'message_type':'text','message_id':buffer,'source':{'platform':'senler-io','chat_id':ID,'scope_id':PROJECT}}})
             common={'webhook_id':ID,'project_id':PROJECT,'revision':0}
-            for event in ['message_new','lead_created']:
-                await inbound({**common,'kind':'probe','events':['message_new','lead_created'],'event_type':event},'probe:'+event)
+            for event in ['message_new','contact_created']:
+                await inbound({**common,'kind':'probe','events':['message_new','contact_created'],'event_type':event},'probe:'+event)
                 ack=json.loads(await ws.recv());assert ack=={'type':'inbound_ack','bufferId':'probe:'+event};probes.append(event)
             payload={'event_id':'event-1','event_type':'message_new','project_id':PROJECT,'data':{'content':'/reset'}}
             await inbound({**common,'kind':'event','payload':payload,'expires_at':'2099-01-01T00:00:00Z'},ID+':event-1')
@@ -64,7 +64,7 @@ async def main():
                 await send_line(ws, {'type':'outbound_result','requestId':request['requestId'],'result':result})
             await ws.wait_closed()
         async with serve(connector,'127.0.0.1',0) as server:
-            connection={'webhook_id':ID,'project_id':PROJECT,'gateway_id':ID,'gateway_secret':KEY,'relay_url':f'ws://127.0.0.1:{server.sockets[0].getsockname()[1]}/api/hermes-relay/{ID}','events':['message_new','lead_created'],'revision':0}
+            connection={'webhook_id':ID,'project_id':PROJECT,'gateway_id':ID,'gateway_secret':KEY,'relay_url':f'ws://127.0.0.1:{server.sockets[0].getsockname()[1]}/api/hermes-relay/{ID}','events':['message_new','contact_created'],'revision':0}
             store.configure(connection,'Draft only')
             saved=store.subscriptions()[ID]
             transport=Native(connection['relay_url'],'senler-io',ID,gateway_id=ID,upgrade_secret=KEY)

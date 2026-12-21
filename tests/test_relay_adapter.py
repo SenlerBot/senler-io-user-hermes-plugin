@@ -375,7 +375,7 @@ class RelayAdapterTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(saved["state"], "processing")
             self.assertEqual(saved["result"], "Checked the dialog. ")
             self.assertEqual(reopened.pending_results(self.id), [])
-            self.assertTrue((await self.adapter.send(event.source.chat_id, "Updated the lead.", metadata={"notify": True})).success)
+            self.assertTrue((await self.adapter.send(event.source.chat_id, "Updated the contact.", metadata={"notify": True})).success)
             reopened.pause(self.id)
             self.assertFalse((await self.adapter.send(event.source.chat_id, "Late success", metadata={"notify": True})).success)
             self.actions.on_session_end(platform="senler-io", completed=True, failed=False, interrupted=False)
@@ -388,7 +388,7 @@ class RelayAdapterTests(unittest.IsolatedAsyncioTestCase):
         result = self.store.pending_results(self.id)[0]
         self.assertEqual(result["failed"], 1)
         self.assertTrue(result["result"].startswith("Processing paused by the operator"))
-        self.assertIn("Partial Hermes report:\nChecked the dialog. Updated the lead.", result["result"])
+        self.assertIn("Partial Hermes report:\nChecked the dialog. Updated the contact.", result["result"])
         self.assertNotIn("Late success", result["result"])
         self.store.recover()
         self.assertIsNone(self.store.next_event(self.store.subscriptions()))
@@ -498,10 +498,10 @@ class RelayAdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.pending_results(self.id)[0]["failed"], 0)
 
     async def test_native_control_updates_event_selection_without_rebinding(self):
-        await self.adapter._receive(self.config, self.event("control", events=["lead_created"], revision=1, active=False))
-        await self.adapter._receive(self.config, self.event("probe", events=["lead_created"], revision=1, event_type="lead_created"))
-        await self.adapter._receive(self.config, self.event("control", events=["lead_created"], revision=1, active=True))
-        self.assertEqual(self.adapter.allowed_subscriptions()[self.id]["events"], ["lead_created"])
+        await self.adapter._receive(self.config, self.event("control", events=["contact_created"], revision=1, active=False))
+        await self.adapter._receive(self.config, self.event("probe", events=["contact_created"], revision=1, event_type="contact_created"))
+        await self.adapter._receive(self.config, self.event("control", events=["contact_created"], revision=1, active=True))
+        self.assertEqual(self.adapter.allowed_subscriptions()[self.id]["events"], ["contact_created"])
         self.assertEqual(self.store.subscriptions()[self.id]["instructions"], "Prepare a draft only")
 
     async def test_server_refusal_does_not_invoke_the_model(self):

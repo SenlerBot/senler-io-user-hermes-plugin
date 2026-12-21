@@ -1,0 +1,4 @@
+{
+  "base": "https://api.senler.io/api/hermes-relay/engines/",
+  "settings": "senler-io-production-engine.json"
+}

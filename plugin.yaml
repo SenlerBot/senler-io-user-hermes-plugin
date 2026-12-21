@@ -1,11 +1,11 @@
 manifest_version: 2
 name: senler-io-user
-version: "0.5.6"
-description: Senler.io guidance, User MCP account connection and outbound event Relay for Hermes Agent.
+version: "0.6.11"
+description: Senler.io guidance, User MCP, outbound event Relay and an optional AI server connection for the Senler cabinet.
 author: Senler
 license: MIT
 homepage: https://github.com/SenlerBot/senler-io-user-hermes-plugin
 tags: [senler, mcp, oauth, webhooks]
-provides_tools: [senler_connect, senler_relay]
+provides_tools: [senler_connect, senler_relay, senler_engine]
 provides_hooks: [pre_tool_call, on_session_end]
 python_dependencies: ["python-socks[asyncio]"]

@@ -28,12 +28,12 @@ def _existing(runtime, defaults):
     try:
         return existing_connection(runtime, defaults, allow_disabled=True)
     except ValueError:
-        raise SetupError("The existing senler-io-user MCP configuration is incompatible. "
+        raise SetupError(f"The existing {defaults['name']} MCP configuration is incompatible. "
                          "Review it in Hermes MCP settings; it was preserved.") from None
 
 
-def _ensure_connection(config):
-    defaults = connection_defaults()
+def _ensure_connection(config, defaults=None):
+    defaults = connection_defaults() if defaults is None else defaults
     name = defaults["name"]
     # Use the same lock and writer as Hermes. Resolve the home at call time:
     # Desktop can switch profiles after the plugin was registered.
@@ -105,8 +105,8 @@ def initialize_connection(ctx):
         )
 
 
-def _prepare(config):
-    name, created, existing = _ensure_connection(config)
+def _prepare(config, defaults=None):
+    name, created, existing = _ensure_connection(config, defaults)
     actions = ["authorize"]
     if existing.get("enabled", True) is False:
         actions.insert(0, "enable")
@@ -125,7 +125,7 @@ def _prepare(config):
             "Hermes reuses valid saved authorization. Only report connected after Hermes "
             "confirms it; discovery_error means tools are still unavailable. "
             "If manage_connections is unavailable in this session, ask the user to open "
-            "Hermes Desktop connections/MCP, select senler-io-user, enable it if disabled, "
+            f"Hermes Desktop connections/MCP, select {name}, enable it if disabled, "
             "and click Authorize. Its address is already filled in."
         ),
     }

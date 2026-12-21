@@ -193,7 +193,7 @@ class ConnectionTests(unittest.TestCase):
                 spec.loader.exec_module(module)
                 module.register(Context())
             self.assertEqual(set(registered["hooks"]), {"pre_tool_call", "on_session_end"})
-            self.assertEqual(set(registered["tools"]), {"senler_connect", "senler_relay"})
+            self.assertEqual(set(registered["tools"]), {"senler_connect", "senler_relay", "senler_engine"})
             self.assertEqual(registered["tools"]["senler_connect"]["schema"]["parameters"]["properties"], {})
             self.assertIsNone(registered["hooks"]["pre_tool_call"]("terminal", {}, session_id="normal-user-chat"))
             self.assertIsNone(registered["hooks"]["on_session_end"](completed=True, failed=False, interrupted=False,
@@ -201,7 +201,8 @@ class ConnectionTests(unittest.TestCase):
             self.assertEqual({x[0] for x in registered["skills"]}, {"senler-io-user", "senler-io-incoming"})
             self.assertTrue(all(path.is_file() and description for _, path, description in registered["skills"]))
             self.assertEqual([x[0] for x in registered["commands"]], ["senler"])
-            self.assertEqual([x[0] for x in registered["platforms"]], ["senler-io"])
+            self.assertEqual([x[0] for x in registered["platforms"]], ["senler-io", "senler-io-engine"])
+            self.assertFalse(registered["platforms"][1][2]["trusted_inbound"])
             self.assertTrue(registered["platforms"][0][2]["trusted_inbound"])
             parser = argparse.ArgumentParser()
             registered["commands"][0][1]["setup_fn"](parser)
@@ -209,6 +210,7 @@ class ConnectionTests(unittest.TestCase):
             self.assertTrue(parser.parse_args(["connect", "--reauthorize"]).reauthorize)
             self.assertEqual(parser.parse_args(["check"]).senler_action, "check")
             self.assertEqual(parser.parse_args(["relay", "status"]).relay_action, "status")
+            self.assertEqual(parser.parse_args(["engine", "connect"]).engine_action, "connect")
         finally:
             for key in list(sys.modules):
                 if key == spec.name or key.startswith(spec.name + "."):

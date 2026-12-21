@@ -26,7 +26,7 @@ class RelayStoreTests(unittest.TestCase):
         self.id = "123456789012345678901234"
         self.connection = {"webhook_id": self.id, "project_id": str(uuid4()), "gateway_id": self.id,
             "relay_url": "wss://api.example.test/api/hermes-relay/" + self.id,
-            "gateway_secret": "fixture-credential-" + "x" * 32, "events": ["message_new", "lead_created"], "revision": 0}
+            "gateway_secret": "fixture-credential-" + "x" * 32, "events": ["message_new", "contact_created"], "revision": 0}
         self.store.configure(self.connection, "Prepare a draft")
         self.config = self.store.subscriptions()[self.id]
 
@@ -60,9 +60,9 @@ class RelayStoreTests(unittest.TestCase):
             ("pause", lambda: self.store.pause(self.id)),
             ("instructions", lambda: self.store.update_instructions(self.id, "New instructions", 0)),
             ("connection", lambda: self.store.configure({**self.connection, "gateway_secret": "new" * 20}, expected_local_revision=0)),
-            ("selection", lambda: self.store.configure({**self.connection, "events": ["lead_created"], "revision": 1}, expected_local_revision=0)),
+            ("selection", lambda: self.store.configure({**self.connection, "events": ["contact_created"], "revision": 1}, expected_local_revision=0)),
             ("server pause", lambda: self.store.sync_settings(self.id, self.envelope(kind="control", active=False, events=self.connection["events"]))),
-            ("server selection", lambda: self.store.sync_settings(self.id, self.envelope(kind="control", active=True, events=["lead_created"], revision=1))),
+            ("server selection", lambda: self.store.sync_settings(self.id, self.envelope(kind="control", active=True, events=["contact_created"], revision=1))),
             ("restart", lambda: store_module.RelayStore(self.temp.name).recover()),
         ]
         for label, stop in changes:
@@ -278,11 +278,11 @@ class RelayStoreTests(unittest.TestCase):
     def test_refresh_preserves_pause_and_server_sync_preserves_local_instructions(self):
         self.store.pause(self.id)
         self.store.configure(self.connection, expected_local_revision=1)
-        self.store.sync_settings(self.id, self.envelope(kind="control", active=True, events=["lead_created"], revision=1))
+        self.store.sync_settings(self.id, self.envelope(kind="control", active=True, events=["contact_created"], revision=1))
         current = self.store.subscriptions()[self.id]
         self.assertFalse(current["enabled"])
         self.assertEqual(current["instructions"], "Prepare a draft")
-        self.assertEqual(current["events"], ["lead_created"])
+        self.assertEqual(current["events"], ["contact_created"])
         self.assertEqual(current["local_revision"], 3)
 
     def test_event_selection_sync_keeps_matching_backlog_and_rejects_removed_types(self):
@@ -367,7 +367,7 @@ class RelayStoreTests(unittest.TestCase):
         self.store.sync_settings(self.id, self.envelope(kind="control", events=["message_new"], revision=1, active=True))
         self.store.require_processing(self.id, row["event_id"], row["attempt_id"])
         self.assertEqual(self.store.pending_results(self.id), [])
-        self.store.sync_settings(self.id, self.envelope(kind="control", events=["lead_created"], revision=2, active=True))
+        self.store.sync_settings(self.id, self.envelope(kind="control", events=["contact_created"], revision=2, active=True))
         with self.assertRaises(ValueError):
             self.store.require_processing(self.id, row["event_id"], row["attempt_id"])
 

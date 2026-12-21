@@ -57,7 +57,7 @@ def run(home):
 
     # Hermes scopes a connected MCP into chat by its bare alias. Register the
     # plugin too: it previously shadowed that alias, even in the default/all set.
-    helpers = {"senler_connect", "senler_relay"}
+    helpers = {"senler_connect", "senler_relay", "senler_engine"}
     assert resolve_toolset("senler-io-user") == [name], resolve_toolset("senler-io-user")
     assert resolve_toolset("mcp-senler-io-user") == [name]
     assert set(resolve_toolset("senler-io-setup")) == helpers
