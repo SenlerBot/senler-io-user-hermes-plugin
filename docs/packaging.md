@@ -5,7 +5,7 @@
 регистрирует действия `senler_connect`, `senler_relay`, `senler_engine`,
 два skill, CLI-команду `senler` и платформы `senler-io` и `senler-io-engine`.
 В сборку входят `senler_engine.py`, `senler_engine_platform.py`
-и файлы `engine/{hermes_step,model_request,profiles,chat_stream,turn,events}.py`. Отдельное подключение для
+и файлы `engine/{hermes_step,model_request,profiles,health,chat_stream,turn,events}.py`. Отдельное подключение для
 модели включается только по запросу оператора через `senler_engine`.
 Регистрация через `register_hermes_engine` доступна в User MCP
 по OAuth и требует права управления агентами. В чат передаются только

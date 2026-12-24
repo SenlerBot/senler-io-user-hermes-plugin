@@ -1,4 +1,5 @@
 from contextvars import ContextVar
+from datetime import datetime, timezone
 import asyncio
 import importlib
 import importlib.util
@@ -19,6 +20,7 @@ plugin = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = plugin
 spec.loader.exec_module(plugin)
 engine = importlib.import_module("senler_engine_unit.senler_engine")
+health = importlib.import_module("senler_engine_unit.engine.health")
 
 
 PROJECT = str(uuid4())
@@ -92,6 +94,7 @@ class PairingTests(unittest.TestCase):
             self.assertNotIn("localhost", json.dumps(frames))
             self.assertEqual(create.call_args.kwargs["model"], "local/test")
             self.assertEqual(client.call_args.kwargs["max_retries"], 0)
+            self.assertEqual(client.call_args.kwargs["timeout"], 120)
             runtime.return_value["base_url"] = "https://other.invalid"
             with self.assertRaisesRegex(step.Invalid, "profile_mismatch"):
                 step.run(body, frames.append)
@@ -125,6 +128,7 @@ class PairingTests(unittest.TestCase):
             frames = []
             sdk.responses.create.side_effect = Limited()
             step.run(body, frames.append)
+            client._real_client.with_options.assert_called_once_with(max_retries=0, timeout=120)
             self.assertEqual(frames, [{"type": "failure", "code": "provider_429", "rejected": True}])
             frames.clear()
             sdk.responses.create.side_effect = TimeoutError()
@@ -267,6 +271,93 @@ class PairingTests(unittest.TestCase):
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_optional_usage_without_changing_the_old_handshake(self):
+        desc = SimpleNamespace(platform=engine.PLATFORM, contract_version=1,
+                               supported_ops=["senler_engine_ready", "senler_engine_frames"])
+        transport = SimpleNamespace(connect=AsyncMock(), handshake=AsyncMock(return_value=desc),
+                                    set_inbound_handler=MagicMock(), send_outbound=AsyncMock())
+        session = engine.EngineSession(fixture(), transport, MagicMock())
+        transport.send_outbound.return_value = {"success": True}
+        self.assertFalse(await session.start())
+        self.assertEqual(transport.send_outbound.await_args.args[0]["pluginVersion"], engine.PLUGIN_VERSION)
+        transport.send_outbound.return_value = {"success": True, "usageReports": 1}
+        self.assertTrue(await session.start())
+        with patch.object(health, "read_usage", side_effect=RuntimeError("private provider error")):
+            await session.report_usage(root)
+        self.assertEqual(transport.send_outbound.await_args.args[0]["usage"], {"state": "unavailable"})
+        self.assertTrue(session.active)
+        transport.send_outbound.side_effect = TimeoutError()
+        with patch.object(health, "read_usage", return_value={"state": "private"}):
+            await session.report_usage(root)
+        self.assertTrue(session.active)
+
+    def test_only_allowed_quota_fields_leave_the_profile(self):
+        weekly = SimpleNamespace(label="Weekly", used_percent=100, reset_at=datetime(2030, 1, 1, tzinfo=timezone.utc))
+        invalid = SimpleNamespace(label="Session", used_percent=float("nan"))
+        personal = SimpleNamespace(provider="openai-codex", plan="Pro", identity="private",
+                                   raw={"email": "private"}, details=["private"],
+                                   windows=[invalid, weekly])
+        self.assertEqual(health.public_usage(personal),
+                         {"state": "ready", "plan": "pro", "windows": [
+                             {"minutes": 10080, "usedPercent": 100, "resetAt": 1893456000000}]})
+        personal.plan = "private"
+        personal.windows = [SimpleNamespace(label="Session", used_percent=0, reset_at=None)]
+        self.assertEqual(health.public_usage(personal), {"state":"ready","windows":[{"minutes":300,"usedPercent":0}]})
+        personal.windows = [invalid]
+        self.assertEqual(health.public_usage(personal), {"state":"unavailable"})
+
+    def test_usage_is_read_only_scoped_and_skips_rotating_or_private_accounts(self):
+        config = {"model": {"provider": "openai-codex"}}
+        fetch = MagicMock(return_value=None)
+        pool = MagicMock(return_value=[])
+        modules = {
+            "hermes_constants": SimpleNamespace(get_hermes_home=lambda: root),
+            "hermes_cli.config": SimpleNamespace(load_config_readonly=lambda: config),
+            "hermes_cli.auth": SimpleNamespace(read_credential_pool=pool),
+            "hermes_cli.auth_constants": SimpleNamespace(DEFAULT_CODEX_BASE_URL="https://example.test"),
+            "hermes_cli.auth_codex": SimpleNamespace(_codex_pool_route_base_url=lambda value: value),
+            "agent.account_usage": SimpleNamespace(fetch_account_usage=fetch),
+            "agent.credential_pool": SimpleNamespace(PooledCredential=MagicMock()),
+            "agent.auxiliary_client": SimpleNamespace(_codex_base_url_override=lambda: "",
+                                                      _read_codex_singleton_token=lambda: "local-only"),
+        }
+        with patch.dict(sys.modules, modules):
+            self.assertEqual(health.read_usage(root.parent)["state"], "unavailable")
+            config["senler_engine"] = {"share_usage": False}
+            self.assertEqual(health.read_usage(root)["state"], "private")
+            pool.assert_not_called()
+            config["senler_engine"] = {}
+            pool.return_value = [{}, {}]
+            self.assertEqual(health.read_usage(root)["state"], "multiple")
+            pool.return_value = []
+            fetch.assert_not_called()
+            self.assertEqual(health.read_usage(root)["state"], "unavailable")
+            self.assertTrue(fetch.call_args.kwargs["read_only"])
+            self.assertEqual(fetch.call_args.kwargs["api_key"], "local-only")
+            self.assertEqual(fetch.call_args.kwargs["base_url"], "https://example.test")
+            pool.return_value = [{"label": "local"}]
+            credential = modules["agent.credential_pool"].PooledCredential.from_dict.return_value
+            credential.runtime_base_url = "https://example.test/"
+            credential.runtime_api_key = "pool-only"
+            fetch.return_value = SimpleNamespace(provider="openai-codex", plan="Plus", windows=[
+                SimpleNamespace(label="Session", used_percent=34, reset_at=None, scope="account"),
+                SimpleNamespace(label="Weekly", used_percent=40, reset_at=None, scope="model"),
+            ])
+            self.assertEqual(health.read_usage(root), {"state": "ready", "plan": "plus", "windows": [
+                {"minutes": 300, "usedPercent": 34}]})
+            self.assertEqual(fetch.call_args.kwargs["api_key"], "pool-only")
+            self.assertTrue(fetch.call_args.kwargs["read_only"])
+
+            def unauthorized(*args, **kwargs):
+                kwargs["on_error"](SimpleNamespace(response=SimpleNamespace(status_code=401)))
+
+            fetch.side_effect = unauthorized
+            self.assertEqual(health.read_usage(root), {"state": "unauthorized"})
+            credential.runtime_base_url = "https://different.example.test"
+            fetch.reset_mock()
+            self.assertEqual(health.read_usage(root), {"state": "unsupported"})
+            fetch.assert_not_called()
+
     async def test_desktop_and_current_connection_lifecycle(self):
         desktop = SimpleNamespace(_ws=object(), auth_revoked=False)
         self.assertTrue(engine.transport_ready(desktop))
@@ -328,6 +419,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_timeout_does_not_close_other_model_streams(self):
+        self.assertEqual(engine.MODEL_TIMEOUT_SECONDS, 120)
         data = fixture()
         async def model(body):
             if body.get("slow"):
@@ -340,9 +432,10 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(engine, "MODEL_TIMEOUT_SECONDS", .1):
             await asyncio.gather(session.step("slow", {"slow": True}), session.step("fast", {}))
         self.assertTrue(session.active)
-        events = {item.args[0]["id"]: item.args[0]["frames"][-1]["type"]
+        events = {item.args[0]["id"]: item.args[0]["frames"][-1]
                   for item in transport.send_outbound.await_args_list}
-        self.assertEqual(events, {"slow": "failure", "fast": "response.completed"})
+        self.assertEqual(events, {"slow": {"type": "failure", "code": "model_timeout"},
+                                  "fast": {"type": "response.completed"}})
         await session.close()
 
     async def test_only_model_events_not_chat_or_credential_fields(self):

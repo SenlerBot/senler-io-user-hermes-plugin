@@ -2,6 +2,8 @@
 import hashlib
 import re
 
+# One step owns the whole deadline. The SDK must not time out a quiet stream first.
+MODEL_TIMEOUT_SECONDS = 120
 CODEX_MODELS = ("gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra")
 LOCAL = ("custom", "ollama", "vllm", "llamacpp")
 

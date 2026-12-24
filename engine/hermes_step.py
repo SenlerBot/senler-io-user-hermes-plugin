@@ -6,7 +6,7 @@ from contextlib import closing, redirect_stdout
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from events import translate
-from profiles import capabilities
+from profiles import MODEL_TIMEOUT_SECONDS, capabilities
 from chat_stream import chat_client, chat_events, chat_request
 from model_request import build, prepare_agent_turn
 from turn import Invalid, check, compact
@@ -37,7 +37,9 @@ def run(body, emit):
             check(model == turn.model and str(client.base_url).rstrip("/") == DEFAULT_CODEX_BASE_URL,
                   "profile_mismatch")
             # Consume native events on the Hermes-managed client without buffering the reply.
-            create = client._real_client.with_options(max_retries=0, timeout=40).responses.create
+            create = client._real_client.with_options(
+                max_retries=0, timeout=MODEL_TIMEOUT_SECONDS
+            ).responses.create
         # Only an explicit HTTP rejection while opening the request is eligible
         # for failover. Never infer it from a later stream error or timeout.
         from openai import AuthenticationError, RateLimitError

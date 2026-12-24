@@ -1,7 +1,7 @@
 """Adapt an explicitly configured Chat Completions profile to the common validator."""
 from uuid import uuid4
 
-from profiles import LOCAL
+from profiles import LOCAL, MODEL_TIMEOUT_SECONDS
 from turn import check
 
 
@@ -21,7 +21,7 @@ def chat_client(config, name):
               "profile_mismatch")
     else:
         check(runtime.get("provider") == provider and key, "profile_mismatch")
-    return OpenAI(base_url=url, api_key=key or "local", timeout=40, max_retries=0)
+    return OpenAI(base_url=url, api_key=key or "local", timeout=MODEL_TIMEOUT_SECONDS, max_retries=0)
 
 
 def chat_request(turn, name):

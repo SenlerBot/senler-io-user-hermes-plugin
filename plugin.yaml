@@ -1,6 +1,6 @@
 manifest_version: 2
 name: senler-io-user
-version: "0.6.11"
+version: "0.6.13"
 description: Senler.io guidance, User MCP, outbound event Relay and an optional AI server connection for the Senler cabinet.
 author: Senler
 license: MIT

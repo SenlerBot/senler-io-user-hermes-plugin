@@ -13,6 +13,8 @@ import urllib.request
 from pathlib import Path
 from uuid import UUID
 
+from .engine.profiles import MODEL_TIMEOUT_SECONDS
+
 ROOT = Path(__file__).resolve().parent
 TARGET = json.loads((ROOT / "engine/relay.json").read_text(encoding="utf-8"))
 BASE = TARGET["base"]
@@ -21,7 +23,19 @@ ENGINE_MCP = TARGET.get("mcp") or json.loads((ROOT / "mcp-server.json").read_tex
 PLATFORM = "senler-io"
 ENGINE_PLATFORM = "senler-io-engine"
 MAX_CONCURRENCY = 32
-MODEL_TIMEOUT_SECONDS = 58
+STREAM_FINISH_SECONDS = 10
+USAGE_INTERVAL_SECONDS = 180
+
+
+def plugin_version():
+    try:
+        match = re.search(r'^version: "(\d+\.\d+\.\d+)"$', (ROOT / "plugin.yaml").read_text(encoding="utf-8"), re.M)
+        return match[1] if match else None
+    except OSError:
+        return None
+
+
+PLUGIN_VERSION = plugin_version()
 SCHEMA = {
     "name": "senler_engine",
     "description": (
@@ -282,8 +296,25 @@ class EngineSession:
                 or set(descriptor.supported_ops) != {"senler_engine_ready", "senler_engine_frames"}):
             raise ValueError("Wrong Relay descriptor")
         self.active = True
-        await self.send("senler_engine_ready", project=self.data["project"],
-                        concurrency=MAX_CONCURRENCY, **(manifest or {}))
+        # Keep the original operation set. Old relays ignore the optional
+        # version and never receive unsolicited status updates.
+        reply = await self.send("senler_engine_ready", project=self.data["project"],
+                                concurrency=MAX_CONCURRENCY, pluginVersion=PLUGIN_VERSION,
+                                **(manifest or {}))
+        return reply.get("usageReports") == 1
+
+    async def report_usage(self, home):
+        try:
+            from .engine.health import read_usage
+            usage = await asyncio.wait_for(asyncio.to_thread(read_usage, home), 25)
+        except Exception:
+            usage = {"state": "unavailable"}
+        if self.active:
+            try:
+                await self.send("senler_engine_ready", project=self.data["project"], usage=usage)
+            except Exception:
+                # Status is advisory. Do not disconnect active model streams.
+                pass
 
     def spawn(self, coroutine):
         task = asyncio.create_task(coroutine)
@@ -350,6 +381,9 @@ class EngineSession:
         async def bounded_model():
             try:
                 await asyncio.wait_for(produce(), MODEL_TIMEOUT_SECONDS)
+            except asyncio.TimeoutError:
+                # The provider might already have accepted the call. Never mark it rejected.
+                await queue.put({"type": "failure", "code": "model_timeout"})
             except Exception:
                 # A stalled model must not disconnect the other streams.
                 await queue.put({"type": "failure"})
@@ -371,7 +405,7 @@ class EngineSession:
                     await self.send("senler_engine_frames", id=identifier, frames=batch)
                     if terminal:
                         return
-            await asyncio.wait_for(stream(), 65)
+            await asyncio.wait_for(stream(), MODEL_TIMEOUT_SECONDS + STREAM_FINISH_SECONDS)
         except Exception:
             self.active = False
         finally:
@@ -405,6 +439,8 @@ async def maintain(home):
     from hermes_cli.config import load_config_readonly
     from .engine.profiles import capabilities
     delay = 1
+    next_usage = 0
+    loop = asyncio.get_running_loop()
     while True:
         session = None
         try:
@@ -418,9 +454,13 @@ async def maintain(home):
             # Always pin to the owning gateway profile. The WebSocket reader can
             # run outside its context on installations with multiplexed profiles.
             session = EngineSession(data, transport, lambda body: run_model(body, home))
-            await session.start(capabilities(load_config_readonly()))
+            manifest = capabilities(load_config_readonly())
+            reports = await session.start(manifest)
             delay = 1
             while session.active and transport_ready(transport) and read_settings(home) == data:
+                if reports and "models" in manifest and loop.time() >= next_usage:
+                    next_usage = loop.time() + USAGE_INTERVAL_SECONDS
+                    session.spawn(session.report_usage(home))
                 await asyncio.sleep(1)
         except Exception:
             delay = min(delay * 2, 30)

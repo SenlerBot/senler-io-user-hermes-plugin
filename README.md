@@ -7,7 +7,24 @@ webhook events with an outbound Relay connection. The MCP address is bundled;
 each user signs in to their own account. A public IP, inbound port or tunnel is
 not required for Relay.
 
-Version **0.6.11** uses Relay for every model server. The worker checks streamed
+Version **0.6.13** allows up to 120 seconds per model step. A timeout ends
+that step and leaves other requests connected. Update the installed plugin
+and restart the engine in the same profile to apply the new deadline.
+
+The plugin reports its version to the linked project. For a single
+ChatGPT login, it checks Hermes account usage every three minutes while connected
+to a compatible Relay. Project members with access to agent settings can see the
+plan, remaining quota and reset times. This includes usage outside Senler. Login
+credentials and raw account data stay in Hermes. A failed quota check does not
+block replies or trigger fallback. To turn off sharing, add `share_usage` to the
+profile's `senler_engine` section in `config.yaml` and restart the gateway.
+
+```yaml
+senler_engine:
+  share_usage: false
+```
+
+The worker checks streamed
 text, refusals and tool arguments against the final response before releasing
 any commands. Repeated setup verifies the existing server through Senler User MCP.
 The server limit applies to all agents using that profile. Each request streams separately.
@@ -227,7 +244,7 @@ instructions](#local-ai-server) for details about model providers and request li
    может расходовать AI-кредиты проекта.
 7. Чтобы изменить лимит, откройте список серверов по шестерёнке и выберите
    «Изменить» в меню нужной строки. Задайте число параллельных запросов
-   и сохраните. Новый сервер принимает по одному запросу. Можно выбрать 2, 4, 8, 16
+   и сохраните. Новый сервер принимает по одному запросу. Можно выбрать 2, 4, 8, 10, 16
    или 32 запроса. Лимит общий для всех агентов, которые используют этот сервер.
    Для параллельной работы достаточно одного запущенного шлюза.
    Лимиты подписки ChatGPT продолжают действовать.
