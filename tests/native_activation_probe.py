@@ -53,7 +53,9 @@ def run(root):
             shutil.copy2(path, destination / path.name)
         for filename in ("plugin.yaml", "mcp-server.json"):
             shutil.copy2(source / filename, destination / filename)
-        shutil.copytree(source / "skills", destination / "skills")
+        for directory in ("engine", "skills"):
+            shutil.copytree(source / directory, destination / directory,
+                            ignore=shutil.ignore_patterns("__pycache__"))
         with profile(home):
             config.save_config(settings)
 
